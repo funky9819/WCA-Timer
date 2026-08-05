@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-select=none">
+    <title>Pro Cube Timer</title>
+    
+    <!-- External Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.cubing.net/v0/js/scramble-display" type="module"></script>
+
+    <style>
+        :root {
+            --bg: #121212; --surf: #1e1e1e; --txt: #ffffff;
+            --acc: #00e676; --wrn: #ff5252; --nav-h: 70px;
+        }
+        body { background: var(--bg); color: var(--txt); font-family: sans-serif; margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        header { height: 60px; background: var(--surf); display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #333; padding: 0 10px; }
+        select { background: #222; color: white; border: 1px solid var(--acc); padding: 8px; border-radius: 6px; width: 100%; font-size: 0.9rem; outline: none; }
+
+        nav { height: var(--nav-h); background: var(--surf); display: flex; border-top: 1px solid #333; }
+        .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 0.65rem; color: #888; }
+        .nav-item.active { color: var(--acc); border-top: 3px solid var(--acc); background: #1a1a1a; }
+
+        .page { flex: 1; display: none; flex-direction: column; padding: 15px; overflow-y: auto; }
+        .page.active { display: flex; }
+
+        /* Timer Page */
+        #timer-page { justify-content: center; align-items: center; touch-action: none; position: relative; padding: 0; }
+        #timer { font-size: 7.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+        #penalty-bar { position: absolute; bottom: 30px; display: flex; gap: 15px; opacity: 0; transform: translateY(20px); transition: 0.3s; pointer-events: none; }
+        #penalty-bar.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+        .btn-p { background: #333; color: white; border: 1px solid #555; padding: 12px 20px; border-radius: 8px; font-weight: bold; }
+        .btn-p.active-p2 { background: var(--acc); color: black; }
+        .btn-p.active-dnf { background: var(--wrn); color: white; }
+
+        /* Scramble Page */
+        #scramble-page { align-items: center; justify-content: center; text-align: center; }
+        #scramble-box { font-size: 1.3rem; padding: 25px; background: #222; border-radius: 12px; font-weight: bold; width: 85%; min-height: 100px; }
+
+        /* Visual Page */
+        #cube-page { align-items: center; justify-content: center; background: #000; padding: 0; }
+        scramble-display { width: 95vw; height: 70vh; }
+
+        /* Stats & Graph */
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        .stat-card { background: var(--surf); padding: 10px; border-radius: 8px; text-align: center; }
+        .stat-val { font-size: 1.2rem; font-weight: bold; color: var(--acc); }
+        .solve-item { display: flex; justify-content: space-between; padding: 12px; background: #252525; margin-bottom: 6px; border-radius: 6px; }
+        
+        #graph-container { flex: 1; min-height: 300px; }
+        canvas { width: 100%; height: 100%; }
+
+        .holding { color: var(--wrn) !important; }
+        .ready { color: var(--acc) !important; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <select id="cube-type" onchange="changeEvent()">
+            <optgroup label="Official WCA">
+                <option value="333" selected>3x3x3</option>
+                <option value="222">2x2x2</option>
+                <option value="444">4x4x4</option>
+                <option value="555">5x5x5</option>
+                <option value="666">6x6x6</option>
+                <option value="777">7x7x7</option>
+                <option value="333bf">3x3 Blind</option>
+                <option value="clock">Clock</option>
+                <option value="minx">Megaminx</option>
+                <option value="pyram">Pyraminx</option>
+                <option value="skewb">Skewb</option>
+                <option value="sq1">Square-1</option>
+                <option value="333oh">One-Handed</option>
+            </optgroup>
+            <optgroup label="Unofficial / Community">
+                <option value="fto">FTO (Octahedron)</option>
+                <option value="kilominx">Kilominx</option>
+            </optgroup>
+        </select>
+    </header>
+
+    <!-- Pages -->
+    <div id="timer-page" class="page active">
+        <div id="timer">0.00</div>
+        <div id="penalty-bar">
+            <button id="p2" class="btn-p" onclick="applyPenalty('p2')">+2</button>
+            <button id="dnf" class="btn-p" onclick="applyPenalty('dnf')">DNF</button>
+        </div>
+        <div id="hint" style="color:#333; position:absolute; bottom:110px;">Hold Screen to Ready</div>
+    </div>
+
+    <div id="scramble-page" class="page">
+        <h2 style="color:var(--acc)">Scramble</h2>
+        <div id="scramble-box">Loading Scramble...</div>
+    </div>
+
+    <div id="cube-page" class="page">
+        <scramble-display id="visualizer" event="333"></scramble-display>
+    </div>
+
+    <div id="stats-page" class="page">
+        <div class="stats-grid">
+            <div class="stat-card"><div>Ao5</div><div id="ao5" class="stat-val">-</div></div>
+            <div class="stat-card"><div>Ao12</div><div id="ao12" class="stat-val">-</div></div>
+            <div class="stat-card"><div>Ao100</div><div id="ao100" class="stat-val">-</div></div>
+            <div class="stat-card"><div>Best Ao5</div><div id="best5" class="stat-val">-</div></div>
+        </div>
+        <div id="history"></div>
+    </div>
+
+    <div id="graph-page" class="page">
+        <h3 style="margin:0; color:var(--acc)">Progress (DNF = 0)</h3>
+        <div id="graph-container"><canvas id="graphCanvas"></canvas></div>
+    </div>
+
+    <nav>
+        <div class="nav-item active" onclick="nav('timer-page', this)">Timer</div>
+        <div class="nav-item" onclick="nav('scramble-page', this)">Scramble</div>
+        <div class="nav-item" onclick="nav('cube-page', this)">Visual</div>
+        <div class="nav-item" onclick="nav('stats-page', this)">Stats</div>
+        <div class="nav-item" onclick="nav('graph-page', this)">Graph</div>
+    </nav>
+
+    <script type="module">
+        import { randomScrambleForEvent } from "https://cdn.cubing.net/v0/js/cubing/scramble";
+
+        let db = JSON.parse(localStorage.getItem('cubeTimerV5')) || {};
+        let cur = "333", running = false, ready = false, startTime, interval, hTimer, chart;
+
+        // --- SCRAMBLE LOGIC (cubing.js) ---
+        async function genScramble() {
+            const box = document.getElementById('scramble-box');
+            const viz = document.getElementById('visualizer');
+            box.innerText = "Generating...";
+            try {
+                const scramble = await randomScrambleForEvent(cur);
+                const str = scramble.toString();
+                box.innerText = str;
+                viz.setAttribute('scramble', str);
+            } catch (e) {
+                box.innerText = "Check connection for initial load.";
+            }
+        }
+
+        // --- GRAPH LOGIC (Chart.js) ---
+        function updateChart() {
+            const ctx = document.getElementById('graphCanvas').getContext('2d');
+            const data = db[cur] || [];
+            const vals = data.map(s => s.dnf ? 0 : s.time + (s.penalty || 0));
+
+            if (chart) chart.destroy();
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: vals.map((_, i) => i + 1),
+                    datasets: [{
+                        data: vals,
+                        borderColor: '#00e676',
+                        tension: 0.1,
+                        fill: false
+                    }]
+                },
+                options: {
+                    maintainAspectRatio: false,
+                    plugins: { legend: false },
+                    scales: { y: { grid: { color: '#333' }, min: 0 }, x: { display: false } }
+                }
+            });
+        }
+
+        // --- STATS LOGIC ---
+        function getAoX(size, best = false) {
+            const list = db[cur] || [];
+            if (list.length < size) return "-";
+            const calc = (slice) => {
+                let times = slice.map(s => s.dnf ? Infinity : s.time + (s.penalty || 0)).sort((a,b)=>a-b);
+                if (times.filter(t => t === Infinity).length > 1) return "DNF";
+                let trim = size >= 100 ? 5 : 1;
+                let filtered = times.slice(trim, size-trim);
+                return (filtered.reduce((a,b)=>a+b, 0) / (size - 2*trim)).toFixed(2);
+            };
+            if (!best) return calc(list.slice(-size));
+            let min = Infinity;
+            for(let i=0; i <= list.length - size; i++) {
+                let a = calc(list.slice(i, i+size));
+                if (a !== "DNF" && parseFloat(a) < min) min = parseFloat(a);
+            }
+            return min === Infinity ? "DNF" : min.toFixed(2);
+        }
+
+        window.updateUI = () => {
+            const list = db[cur] || [];
+            document.getElementById('ao5').innerText = getAoX(5);
+            document.getElementById('ao12').innerText = getAoX(12);
+            document.getElementById('ao100').innerText = getAoX(100);
+            document.getElementById('best5').innerText = getAoX(5, true);
+
+            document.getElementById('history').innerHTML = [...list].reverse().map((s, i) => `
+                <div class="solve-item">
+                    <span>#${list.length-i}</span>
+                    <span style="font-weight:bold">${s.dnf ? 'DNF' : (s.time + (s.penalty||0)).toFixed(2)}s</span>
+                    <button style="color:var(--wrn);background:none;border:none" onclick="delSolve(${list.length-1-i})">✕</button>
+                </div>
+            `).join('');
+
+            localStorage.setItem('cubeTimerV5', JSON.stringify(db));
+        };
+
+        // --- GLOBAL FUNCTIONS ---
+        window.nav = (id, el) => {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            el.classList.add('active');
+            if (id === 'graph-page') updateChart();
+        };
+
+        window.changeEvent = () => {
+            cur = document.getElementById('cube-type').value;
+            if (!db[cur]) db[cur] = [];
+            document.getElementById('visualizer').setAttribute('event', cur);
+            document.getElementById('penalty-bar').classList.remove('visible');
+            genScramble(); updateUI();
+        };
+
+        window.applyPenalty = (type) => {
+            const list = db[cur]; const last = list[list.length-1];
+            if (!last) return;
+            if (type === 'p2') { last.penalty = last.penalty === 2 ? 0 : 2; last.dnf = false; }
+            else { last.dnf = !last.dnf; last.penalty = 0; }
+            document.getElementById('timer').innerText = last.dnf ? "DNF" : (last.time + (last.penalty||0)).toFixed(2);
+            document.getElementById('p2').className = 'btn-p ' + (last.penalty===2?'active-p2':'');
+            document.getElementById('dnf').className = 'btn-p ' + (last.dnf?'active-dnf':'');
+            updateUI();
+        };
+
+        window.delSolve = (i) => {
+            if (confirm("Delete solve?")) { db[cur].splice(i, 1); updateUI(); }
+        };
+
+        // --- TIMER TRIGGER ---
+        const tPage = document.getElementById('timer-page');
+        const tDisp = document.getElementById('timer');
+
+        tPage.onpointerdown = (e) => {
+            if (e.target.closest('#penalty-bar')) return;
+            if (running) {
+                clearInterval(interval); running = false;
+                db[cur].push({time: parseFloat(tDisp.innerText), penalty: 0, dnf: false});
+                updateUI(); genScramble();
+                document.getElementById('penalty-bar').classList.add('visible');
+                return;
+            }
+            document.getElementById('penalty-bar').classList.remove('visible');
+            document.getElementById('p2').className = 'btn-p';
+            document.getElementById('dnf').className = 'btn-p';
+            tDisp.classList.add('holding');
+            hTimer = setTimeout(() => { ready = true; tDisp.classList.replace('holding', 'ready'); }, 500);
+        };
+
+        window.onpointerup = () => {
+            clearTimeout(hTimer);
+            if (ready) {
+                ready = false; tDisp.classList.remove('ready');
+                startTime = Date.now(); running = true;
+                interval = setInterval(() => tDisp.innerText = ((Date.now()-startTime)/1000).toFixed(2), 10);
+            } else tDisp.classList.remove('holding');
+        };
+
+        // Initialize
+        changeEvent();
+    </script>
+</body>
+</html>
